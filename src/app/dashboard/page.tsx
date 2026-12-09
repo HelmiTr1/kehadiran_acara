@@ -138,7 +138,6 @@ export default function DashboardPage() {
     description: "",
     division_id: "" as string,
     parent_event_id: "" as string,
-    pic_id: "" as string,
   });
   const [createLoading, setCreateLoading] = useState(false);
   const [genTokenLoading, setGenTokenLoading] = useState<number | null>(null);
@@ -369,13 +368,12 @@ export default function DashboardPage() {
           description: newEvent.description,
           division_id: newEvent.division_id ? Number(newEvent.division_id) : undefined,
           parent_event_id: newEvent.parent_event_id ? Number(newEvent.parent_event_id) : undefined,
-          user_id: user?.role === "admin" && !newEvent.parent_event_id ? Number(newEvent.pic_id) : undefined,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       success("Event berhasil dibuat");
-      setNewEvent({ name: "", event_date: "", location: "", description: "", division_id: "", parent_event_id: "", pic_id: "" });
+      setNewEvent({ name: "", event_date: "", location: "", description: "", division_id: "", parent_event_id: "" });
       setShowCreateForm(false);
       await fetchEvents();
     } catch (err: unknown) {
@@ -618,7 +616,7 @@ export default function DashboardPage() {
           division_id: editEventData.division_id
             ? Number(editEventData.division_id)
             : null,
-          user_id: user?.role === "admin" && editEventData.pic_id
+          user_id: user?.role === "admin" && !editEvent.is_main && editEventData.pic_id
             ? Number(editEventData.pic_id)
             : undefined,
         }),
@@ -1049,9 +1047,9 @@ export default function DashboardPage() {
                     <select
                       value={newEvent.parent_event_id}
                       onChange={(e) =>
-                        setNewEvent({ ...newEvent, parent_event_id: e.target.value, pic_id: "" })
+                        setNewEvent({ ...newEvent, parent_event_id: e.target.value })
                       }
-                      required
+                      required={user?.role !== "admin"}
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none text-gray-900"
                     >
                       <option value="">
@@ -1067,30 +1065,10 @@ export default function DashboardPage() {
                     </select>
                     <p className="text-xs text-gray-400 mt-1">
                       {user?.role === "admin"
-                        ? "Pilih event utama untuk menetapkan PIC, atau pilih event utama yang tersedia untuk membuat sub-event."
-                        : "Pilih event utama yang menjadi induk sub-event. Data absensi dan token berada di sub-event."}
+                        ? "Event utama dibuat oleh admin. PIC dapat membuat sub-event masing-masing di bawah event utama ini."
+                        : "Pilih event utama untuk membuat sub-event masing-masing. Data absensi dan token berada di sub-event."}
                     </p>
                   </div>
-                  {user?.role === "admin" && !newEvent.parent_event_id && (
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
-                        PIC Penanggung Jawab
-                      </label>
-                      <select
-                        value={newEvent.pic_id}
-                        onChange={(e) => setNewEvent({ ...newEvent, pic_id: e.target.value })}
-                        required
-                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none text-gray-900"
-                      >
-                        <option value="">Pilih PIC</option>
-                        {pics.map((pic) => (
-                          <option key={pic.id} value={pic.id}>
-                            {pic.name}{pic.employee_id ? ` (${pic.employee_id})` : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">
                       Nama Event
@@ -1214,7 +1192,7 @@ export default function DashboardPage() {
                               {ev.division_name}
                             </span>
                           )}
-                          {user?.role === "admin" && (
+                          {user?.role === "admin" && !ev.is_main && (
                             <p className="text-xs text-gray-400 mt-0.5">
                               PIC: {ev.pic_name}
                             </p>
@@ -2144,7 +2122,7 @@ export default function DashboardPage() {
                   ))}
                 </select>
               </div>
-              {user?.role === "admin" && (
+              {user?.role === "admin" && !editEvent.is_main && (
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     PIC (Transfer / Ganti)

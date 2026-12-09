@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   canCloseEvent,
   canCreateMainEvent,
+  canCreateSubEventUnderMain,
   getVisibleEventsQuery,
   isEventAccessible,
 } from "./event-access.ts";
@@ -27,11 +28,24 @@ test("closed events are excluded from every non-admin event list", () => {
   }
 });
 
+test("PICs can see open main events even when another account created them", () => {
+  const query = getVisibleEventsQuery({ role: "pic", userId: 7 });
+  assert.match(query.sql, /e\.parent_event_id IS NULL/);
+  assert.match(query.sql, /e\.status = 'open'/);
+});
+
 test("only admins can create main events", () => {
   assert.equal(canCreateMainEvent("admin"), true);
   assert.equal(canCreateMainEvent("pic"), false);
   assert.equal(canCreateMainEvent("asisten"), false);
   assert.equal(canCreateMainEvent("user"), false);
+});
+
+test("PICs can create their own sub events under an open main event", () => {
+  assert.equal(canCreateSubEventUnderMain("pic"), true);
+  assert.equal(canCreateSubEventUnderMain("admin"), true);
+  assert.equal(canCreateSubEventUnderMain("asisten"), false);
+  assert.equal(canCreateSubEventUnderMain("user"), false);
 });
 
 test("only admin can close a main event", () => {

@@ -13,13 +13,17 @@ export function getVisibleEventsQuery(session: EventListSession) {
     };
   }
   return {
-    sql: "WHERE e.user_id = $1 AND e.status = 'open' AND (p.status IS NULL OR p.status = 'open')",
+    sql: "WHERE (e.user_id = $1 OR e.parent_event_id IS NULL) AND e.status = 'open' AND (p.status IS NULL OR p.status = 'open')",
     args: [session.userId],
   };
 }
 
 export function canCreateMainEvent(role: string) {
   return role === "admin";
+}
+
+export function canCreateSubEventUnderMain(role: string) {
+  return role === "admin" || role === "pic";
 }
 
 /**
