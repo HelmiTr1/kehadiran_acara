@@ -101,22 +101,36 @@ export default function HomePage() {
     }
   }, []);
 
-  const fetchMyEvents = useCallback(async () => {
-    setLoadingEvents(true);
+  const fetchMyEvents = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoadingEvents(true);
     try {
-      const res = await fetch("/api/my-events");
+      const res = await fetch("/api/my-events", { cache: "no-store" });
       const data = await res.json();
       if (data.success) setMyEvents(data.data);
     } catch {
       /* noop */
     } finally {
-      setLoadingEvents(false);
+      if (showLoading) setLoadingEvents(false);
     }
   }, []);
 
   useEffect(() => {
     fetchMe().then(() => fetchMyEvents());
   }, [fetchMe, fetchMyEvents]);
+
+  useEffect(() => {
+    const refreshVisibleEvents = () => {
+      if (document.visibilityState === "visible") void fetchMyEvents(false);
+    };
+    const interval = window.setInterval(refreshVisibleEvents, 15000);
+    document.addEventListener("visibilitychange", refreshVisibleEvents);
+    window.addEventListener("focus", refreshVisibleEvents);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshVisibleEvents);
+      window.removeEventListener("focus", refreshVisibleEvents);
+    };
+  }, [fetchMyEvents]);
 
   useOnAuthLogout(() => {
     setUser(null);
@@ -365,7 +379,7 @@ export default function HomePage() {
               <h2 className="text-white font-semibold mb-3 flex items-center gap-2">
                 <span>Event Saya</span>
                 <button
-                  onClick={fetchMyEvents}
+                  onClick={() => fetchMyEvents()}
                   className="text-xs text-blue-200 underline hover:text-white"
                 >
                   muat ulang

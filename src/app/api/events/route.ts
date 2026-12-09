@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import getSql, { initDB } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { canCloseEvent } from "@/lib/event-access";
+import { canCloseEvent, canCreateMainEvent, getVisibleEventsQuery } from "@/lib/event-access";
 
 const EVENT_FIELDS = `
   e.*, t.token, t.expires_at,
@@ -10,25 +10,12 @@ const EVENT_FIELDS = `
   p.name AS parent_name, p.status AS parent_status
 `;
 
-function visibleEventsQuery(session: { role: string; userId: number }) {
-  if (session.role === "admin") return { sql: "", args: [] as number[] };
-  if (session.role === "asisten") {
-    return {
-      sql: `WHERE (e.user_id = $1 OR e.user_id IN (
-        SELECT pic_user_id FROM pic_assistants WHERE assistant_user_id = $1
-      )) AND e.status = 'open' AND (p.status IS NULL OR p.status = 'open')`,
-      args: [session.userId],
-    };
-  }
-  return { sql: "WHERE e.user_id = $1 AND e.status = 'open' AND (p.status IS NULL OR p.status = 'open')", args: [session.userId] };
-}
-
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   await initDB();
   const sql = getSql();
-  const visibility = visibleEventsQuery(session);
+  const visibility = getVisibleEventsQuery(session);
   const rows = await sql.query(
     `SELECT ${EVENT_FIELDS}
      FROM events e
@@ -52,10 +39,23 @@ export async function POST(req: Request) {
   if (session.role === "user") return NextResponse.json({ error: "Hanya PIC / Asisten / Admin yang bisa membuat event" }, { status: 403 });
   await initDB();
   const sql = getSql();
-  const { name, event_date, location, description, division_id, parent_event_id } = await req.json();
+  const { name, event_date, location, description, division_id, parent_event_id, user_id } = await req.json();
   if (!name || !event_date) return NextResponse.json({ error: "Nama dan tanggal wajib diisi" }, { status: 400 });
 
   const parentId: number | null = parent_event_id ? Number(parent_event_id) : null;
+  if (!parentId && !canCreateMainEvent(session.role)) {
+    return NextResponse.json({ error: "Hanya admin yang bisa membuat event utama" }, { status: 403 });
+  }
+  let eventOwnerId = session.userId;
+  if (!parentId) {
+    const picId = Number(user_id);
+    if (!Number.isInteger(picId) || picId <= 0) {
+      return NextResponse.json({ error: "PIC event utama wajib dipilih" }, { status: 400 });
+    }
+    const pic = await sql.query("SELECT id FROM users WHERE id = $1 AND role = 'pic'", [picId]);
+    if (pic.length === 0) return NextResponse.json({ error: "PIC yang dipilih tidak valid" }, { status: 400 });
+    eventOwnerId = picId;
+  }
   if (parentId) {
     const parent = await sql.query("SELECT id, user_id, parent_event_id, status FROM events WHERE id = $1", [parentId]);
     if (parent.length === 0 || parent[0].parent_event_id != null) return NextResponse.json({ error: "Event utama tidak ditemukan" }, { status: 404 });
@@ -74,7 +74,7 @@ export async function POST(req: Request) {
   const result = await sql.query(
     `INSERT INTO events (user_id, parent_event_id, name, event_date, location, description, division_id, status)
      VALUES ($1, $2, $3, $4, $5, $6, $7, 'open') RETURNING id`,
-    [session.userId, parentId, name, event_date, location || "", description || "", effDivisionId]
+    [eventOwnerId, parentId, name, event_date, location || "", description || "", effDivisionId]
   );
   return NextResponse.json({ success: true, id: result[0].id });
 }

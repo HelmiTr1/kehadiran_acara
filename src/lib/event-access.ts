@@ -1,5 +1,27 @@
 export type EventStatus = "open" | "closed";
 
+type EventListSession = { role: string; userId: number };
+
+export function getVisibleEventsQuery(session: EventListSession) {
+  if (session.role === "admin") return { sql: "", args: [] as number[] };
+  if (session.role === "asisten") {
+    return {
+      sql: `WHERE (e.user_id = $1 OR e.user_id IN (
+        SELECT pic_user_id FROM pic_assistants WHERE assistant_user_id = $1
+      )) AND e.status = 'open' AND (p.status IS NULL OR p.status = 'open')`,
+      args: [session.userId],
+    };
+  }
+  return {
+    sql: "WHERE e.user_id = $1 AND e.status = 'open' AND (p.status IS NULL OR p.status = 'open')",
+    args: [session.userId],
+  };
+}
+
+export function canCreateMainEvent(role: string) {
+  return role === "admin";
+}
+
 /**
  * A sub event is usable only while it and its parent event are open.
  * Keeping this rule pure makes the security boundary easy to test and reuse.

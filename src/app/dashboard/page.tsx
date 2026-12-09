@@ -117,6 +117,7 @@ export default function DashboardPage() {
     employee_id: string | null;
   } | null>(null);
   const [events, setEvents] = useState<Event[]>([]);
+  const [collapsedMainEvents, setCollapsedMainEvents] = useState<Set<number>>(new Set());
   const [records, setRecords] = useState<Attendance[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -137,6 +138,7 @@ export default function DashboardPage() {
     description: "",
     division_id: "" as string,
     parent_event_id: "" as string,
+    pic_id: "" as string,
   });
   const [createLoading, setCreateLoading] = useState(false);
   const [genTokenLoading, setGenTokenLoading] = useState<number | null>(null);
@@ -210,9 +212,16 @@ export default function DashboardPage() {
 
   const fetchEvents = useCallback(async () => {
     try {
-      const res = await fetch("/api/events");
+      const res = await fetch("/api/events", { cache: "no-store" });
       const data = await res.json();
-      if (data.success) setEvents(data.data);
+      if (data.success) {
+        setEvents(data.data);
+        setSelectedEventId((current) =>
+          current !== null && !data.data.some((event: Event) => event.id === current && event.is_accessible)
+            ? null
+            : current
+        );
+      }
     } catch {
       /* noop */
     }
@@ -304,6 +313,23 @@ export default function DashboardPage() {
   }, [fetchUser, fetchEvents, fetchDivisions]);
 
   useEffect(() => {
+    const refreshVisibleEvents = () => {
+      if (document.visibilityState === "visible") {
+        void fetchEvents();
+        if (activeTab === "rekap") void fetchSummary();
+      }
+    };
+    const interval = window.setInterval(refreshVisibleEvents, 15000);
+    document.addEventListener("visibilitychange", refreshVisibleEvents);
+    window.addEventListener("focus", refreshVisibleEvents);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshVisibleEvents);
+      window.removeEventListener("focus", refreshVisibleEvents);
+    };
+  }, [activeTab, fetchEvents, fetchSummary]);
+
+  useEffect(() => {
     if (user?.role === "admin") fetchPics();
   }, [user, fetchPics]);
 
@@ -343,12 +369,13 @@ export default function DashboardPage() {
           description: newEvent.description,
           division_id: newEvent.division_id ? Number(newEvent.division_id) : undefined,
           parent_event_id: newEvent.parent_event_id ? Number(newEvent.parent_event_id) : undefined,
+          user_id: user?.role === "admin" && !newEvent.parent_event_id ? Number(newEvent.pic_id) : undefined,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       success("Event berhasil dibuat");
-      setNewEvent({ name: "", event_date: "", location: "", description: "", division_id: "", parent_event_id: "" });
+      setNewEvent({ name: "", event_date: "", location: "", description: "", division_id: "", parent_event_id: "", pic_id: "" });
       setShowCreateForm(false);
       await fetchEvents();
     } catch (err: unknown) {
@@ -864,6 +891,19 @@ export default function DashboardPage() {
     );
   }
 
+  const subEventCounts = events.reduce((counts, event) => {
+    if (event.parent_event_id !== null) {
+      counts.set(event.parent_event_id, (counts.get(event.parent_event_id) ?? 0) + 1);
+    }
+    return counts;
+  }, new Map<number, number>());
+  const visibleEvents = events.filter(
+    (event) =>
+      event.is_main ||
+      event.parent_event_id === null ||
+      !collapsedMainEvents.has(event.parent_event_id)
+  );
+
   const stats = {
     total: records.length,
     clockedOut: records.filter((r) => r.clock_out).length,
@@ -1004,18 +1044,21 @@ export default function DashboardPage() {
                 >
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Di bawah Event Utama
+                      Jenis Event / Event Utama
                     </label>
                     <select
                       value={newEvent.parent_event_id}
                       onChange={(e) =>
-                        setNewEvent({ ...newEvent, parent_event_id: e.target.value })
+                        setNewEvent({ ...newEvent, parent_event_id: e.target.value, pic_id: "" })
                       }
+                      required
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none text-gray-900"
                     >
-                      <option value="">Buat Event Utama</option>
+                      <option value="">
+                        {user?.role === "admin" ? "Buat Event Utama Baru" : "Pilih Event Utama"}
+                      </option>
                       {events
-                        .filter((event) => event.is_main && event.status === "open")
+                        .filter((event) => event.is_main && event.is_accessible)
                         .map((event) => (
                           <option key={event.id} value={event.id}>
                             Sub event dari: {event.name}
@@ -1023,9 +1066,31 @@ export default function DashboardPage() {
                         ))}
                     </select>
                     <p className="text-xs text-gray-400 mt-1">
-                      Data absensi dan token selalu berada di sub event.
+                      {user?.role === "admin"
+                        ? "Pilih event utama untuk menetapkan PIC, atau pilih event utama yang tersedia untuk membuat sub-event."
+                        : "Pilih event utama yang menjadi induk sub-event. Data absensi dan token berada di sub-event."}
                     </p>
                   </div>
+                  {user?.role === "admin" && !newEvent.parent_event_id && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        PIC Penanggung Jawab
+                      </label>
+                      <select
+                        value={newEvent.pic_id}
+                        onChange={(e) => setNewEvent({ ...newEvent, pic_id: e.target.value })}
+                        required
+                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none text-gray-900"
+                      >
+                        <option value="">Pilih PIC</option>
+                        {pics.map((pic) => (
+                          <option key={pic.id} value={pic.id}>
+                            {pic.name}{pic.employee_id ? ` (${pic.employee_id})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">
                       Nama Event
@@ -1126,7 +1191,7 @@ export default function DashboardPage() {
               </div>
             ) : (
               <div className="space-y-4">
-                {events.map((ev) => (
+                {visibleEvents.map((ev) => (
                   <div
                     key={ev.id}
                     className={`bg-white rounded-xl shadow-sm border overflow-hidden ${ev.is_main ? "border-blue-200" : "border-gray-100 ml-0 sm:ml-6"}`}
@@ -1158,6 +1223,24 @@ export default function DashboardPage() {
                             <span className="inline-flex mt-2 items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-200 text-gray-600">
                               Ditutup admin
                             </span>
+                          )}
+                          {ev.is_main && (subEventCounts.get(ev.id) ?? 0) > 0 && (
+                            <button
+                              type="button"
+                              aria-expanded={!collapsedMainEvents.has(ev.id)}
+                              onClick={() =>
+                                setCollapsedMainEvents((current) => {
+                                  const next = new Set(current);
+                                  if (next.has(ev.id)) next.delete(ev.id);
+                                  else next.add(ev.id);
+                                  return next;
+                                })
+                              }
+                              className="block mt-2 text-xs font-medium text-blue-600 hover:text-blue-800"
+                            >
+                              {collapsedMainEvents.has(ev.id) ? "Tampilkan" : "Sembunyikan"}{" "}
+                              {subEventCounts.get(ev.id)} sub-event
+                            </button>
                           )}
                         </div>
                         <div className="flex flex-wrap items-center justify-end gap-2">
