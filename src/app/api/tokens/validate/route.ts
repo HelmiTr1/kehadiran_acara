@@ -16,9 +16,11 @@ export async function POST(req: Request) {
 
     const result = await sql.query(
       `SELECT t.id AS token_id, t.event_id, t.expires_at,
-              e.name AS event_name, e.event_date, e.location
+              e.name AS event_name, e.event_date, e.location,
+              e.status, p.status AS parent_status
        FROM tokens t
        JOIN events e ON e.id = t.event_id
+       LEFT JOIN events p ON p.id = e.parent_event_id
        WHERE t.token = $1`,
       [token]
     );
@@ -28,6 +30,10 @@ export async function POST(req: Request) {
         { error: "Token tidak valid" },
         { status: 404 }
       );
+    }
+
+    if (result[0].status === "closed" || result[0].parent_status === "closed") {
+      return NextResponse.json({ error: "Event utama sudah ditutup admin" }, { status: 410 });
     }
 
     const expiresAt = new Date(result[0].expires_at);

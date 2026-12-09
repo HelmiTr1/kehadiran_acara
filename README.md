@@ -5,7 +5,9 @@ Aplikasi absensi clock in / clock out untuk panitia acara, berbasis **izin token
 ## Fitur
 
 - **Clock In / Clock Out tanpa login** — panitia cukup memasukkan **token 6 digit** yang diberikan PIC
-- **Token 6 digit unik per event** — digenerate otomatis oleh PIC, validasi di server (tidak bisa dipalsukan)
+- **Hierarki event** — event utama menjadi wadah, sedangkan data absensi dan token berada di sub event
+- **Penutupan event utama** — hanya admin yang dapat menutup event utama; setelah ditutup seluruh sub event tidak dapat diakses atau dipakai untuk scan/clock in/clock out
+- **Token 6 digit unik per sub event** — digenerate otomatis oleh PIC, validasi di server (tidak bisa dipalsukan)
 - **Role Admin & PIC**:
   - **Admin** — melihat semua event, token, dan seluruh record
   - **PIC** — membuat event, generate token, HANYA melihat record dari event yang dia buat
@@ -24,11 +26,12 @@ Aplikasi absensi clock in / clock out untuk panitia acara, berbasis **izin token
 ```
 1. User pertama register -> otomatis menjadi ADMIN
 2. User berikutnya register -> menjadi PIC
-3. PIC membuat event (nama, tanggal, lokasi)
-4. PIC generate token 6 digit untuk event (misal: 741023)
-5. PIC bagikan token ke panitia (WhatsApp/verbal)
-6. Panitia buka app, masukkan token, lalu clock in/out
-7. PIC/Admin lihat rekap melalui dashboard
+3. PIC/admin membuat event utama (nama, tanggal, lokasi)
+4. PIC membuat satu atau beberapa sub event di bawah event utama
+5. PIC generate token 6 digit untuk sub event (misal: 741023)
+6. PIC bagikan token ke panitia (WhatsApp/verbal)
+7. Panitia buka app, masukkan token, lalu clock in/out
+8. PIC/Admin lihat rekap melalui dashboard
 ```
 
 ## Jalankan Lokal
@@ -80,7 +83,7 @@ src/
 │   │   ├── auth/login/route.ts     # Login
 │   │   ├── auth/me/route.ts        # Cek sesi
 │   │   ├── auth/logout/route.ts    # Logout
-│   │   ├── events/route.ts         # CRUD event (auth)
+│   │   ├── events/route.ts         # CRUD event/sub event + close event utama (auth)
 │   │   ├── tokens/route.ts         # Generate token (auth)
 │   │   ├── tokens/validate/route.ts# Validasi token (publik)
 │   │   ├── clock-in/route.ts       # Absen masuk (butuh token)
@@ -100,7 +103,8 @@ src/
 | POST | `/api/auth/login` | - | Username, password |
 | POST | `/api/auth/logout` | ✓ | Hapus sesi |
 | GET | `/api/auth/me` | ✓ | Info user |
-| POST | `/api/events` | ✓ | Buat event |
+| POST | `/api/events` | ✓ | Buat event utama atau sub event (`parent_event_id`) |
+| PATCH | `/api/events` | ✓ | Edit event atau tutup event utama (`action: close`, admin) |
 | GET | `/api/events` | ✓ | Admin: semua; PIC: event sendiri |
 | POST | `/api/tokens` | ✓ | Generate token 6 digit untuk event |
 | POST | `/api/tokens/validate` | - | Validasi token (tanpa login) |
@@ -113,5 +117,6 @@ src/
 - **Role**: user pertama register = `admin`, selanjutnya = `pic`
 - **PIC tidak bisa melihat/ubah record event milik PIC lain** (isolasi via `user_id` di event)
 - Satu karyawan hanya bisa **clock in 1× per hari per event** (409 jika ganda)
-- **Token unik per event** — regenerate token lama otomatis invalid
+- **Token unik per sub event** — regenerate token lama otomatis invalid
+- **Event utama yang ditutup admin** memblokir akses seluruh sub event turunannya
 - Clock out tanpa clock in aktif ditolak (404)

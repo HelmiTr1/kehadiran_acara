@@ -2,6 +2,15 @@ import { NextResponse } from "next/server";
 import getSql, { initDB } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 
+type AttendanceSession = {
+  attendance_id: number;
+  clock_in: string;
+  clock_out: string | null;
+  division: string | null;
+  task: string | null;
+  date: string;
+};
+
 export async function GET() {
   try {
     const session = await getSession();
@@ -14,6 +23,8 @@ export async function GET() {
 
     const rows = await sql.query(
       `SELECT e.id, e.name, e.event_date, e.location, e.description,
+              e.parent_event_id, p.name AS parent_name,
+              e.status, p.status AS parent_status,
               d.name AS division_name,
               COALESCE(
                 (SELECT json_agg(json_build_object(
@@ -30,14 +41,16 @@ export async function GET() {
               ) AS sessions
        FROM user_events ue
        JOIN events e ON e.id = ue.event_id
+       LEFT JOIN events p ON p.id = e.parent_event_id
        LEFT JOIN divisions d ON d.id = e.division_id
-       WHERE ue.user_id = $1
+       WHERE ue.user_id = $1 AND e.status = 'open'
+         AND (p.status IS NULL OR p.status = 'open')
        ORDER BY e.event_date DESC, e.created_at DESC`,
       [session.userId]
     );
 
     const data = rows.map((row) => {
-      const sessions = (row.sessions as any[]) ?? [];
+      const sessions = (row.sessions as AttendanceSession[]) ?? [];
       const latest = sessions[0] ?? null;
       return {
         id: row.id,

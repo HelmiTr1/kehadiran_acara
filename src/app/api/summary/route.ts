@@ -27,13 +27,14 @@ export async function GET(req: Request) {
              e.name AS event_name, e.event_date
       FROM attendance a
       JOIN events e ON e.id = a.event_id
+      LEFT JOIN events p ON p.id = e.parent_event_id
       WHERE 1=1
     `;
     const args: string[] = [];
 
     if (session.role !== "admin") {
       args.push(String(session.userId));
-      query += ` AND e.user_id = $${args.length}`;
+      query += ` AND e.user_id = $${args.length} AND e.status = 'open' AND (p.status IS NULL OR p.status = 'open')`;
     }
     if (eventId) {
       args.push(eventId);

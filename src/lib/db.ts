@@ -73,12 +73,25 @@ async function _initDB() {
     CREATE TABLE IF NOT EXISTS events (
       id SERIAL PRIMARY KEY,
       user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      parent_event_id INTEGER REFERENCES events(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
       event_date TEXT NOT NULL,
       location TEXT DEFAULT '',
       description TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open',
+      closed_at TIMESTAMPTZ,
+      closed_by INTEGER REFERENCES users(id),
       created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
     )
+  `);
+  await sql.query(`
+    DO $$ BEGIN
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS parent_event_id INTEGER REFERENCES events(id) ON DELETE CASCADE;
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'open';
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS closed_by INTEGER REFERENCES users(id);
+    EXCEPTION WHEN duplicate_column THEN NULL;
+    END $$
   `);
   await sql.query(`
     CREATE TABLE IF NOT EXISTS tokens (
@@ -183,6 +196,60 @@ async function _initDB() {
     EXCEPTION WHEN duplicate_column THEN NULL;
     END $$
   `);
+  await sql.query(`
+    CREATE INDEX IF NOT EXISTS idx_events_parent_event_id ON events (parent_event_id)
+  `);
+
+  // Existing event rows contain the attendance data and therefore become
+  // sub events. Create one main event per existing PIC and attach the old
+  // rows to it once, preserving all tokens and attendance records.
+  const legacyMigration = await sql.query(
+    "SELECT value FROM meta WHERE key = $1",
+    ["legacy_events_to_sub_events_v1"]
+  );
+  if (legacyMigration.length === 0) {
+    const legacyEvents = await sql.query(
+      `SELECT id, user_id, name, event_date, location, description, division_id
+       FROM events WHERE parent_event_id IS NULL ORDER BY id ASC`
+    );
+    const groups = new Map<string, any[]>();
+    for (const event of legacyEvents) {
+      const key = event.user_id == null ? "null" : String(event.user_id);
+      const group = groups.get(key) ?? [];
+      group.push(event);
+      groups.set(key, group);
+    }
+    for (const [ownerKey, group] of groups) {
+      const first = group[0];
+      const owner = ownerKey === "null" ? null : Number(ownerKey);
+      const ownerName = owner
+        ? await sql.query("SELECT name FROM users WHERE id = $1", [owner])
+        : [];
+      const label = ownerName[0]?.name ? ` — ${ownerName[0].name}` : "";
+      const parent = await sql.query(
+        `INSERT INTO events
+           (user_id, name, event_date, location, description, division_id, status)
+         VALUES ($1, $2, $3, $4, $5, $6, 'open')
+         RETURNING id`,
+        [
+          owner,
+          `Event Utama${label}`,
+          first.event_date,
+          first.location || "",
+          "Event utama hasil migrasi data lama.",
+          first.division_id,
+        ]
+      );
+      await sql.query(
+        "UPDATE events SET parent_event_id = $1 WHERE id = ANY($2::int[])",
+        [parent[0].id, group.map((event) => event.id)]
+      );
+    }
+    await sql.query(
+      "INSERT INTO meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING",
+      ["legacy_events_to_sub_events_v1", "1"]
+    );
+  }
   await sql.query(`
     UPDATE attendance
     SET date = TO_CHAR(created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD')

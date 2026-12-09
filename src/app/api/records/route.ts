@@ -49,6 +49,7 @@ export async function GET(req: Request) {
       FROM attendance a
       JOIN events e ON e.id = a.event_id
       JOIN users u ON u.id = e.user_id
+      LEFT JOIN events p ON p.id = e.parent_event_id
       WHERE 1=1
     `;
     const args: string[] = [];
@@ -61,6 +62,7 @@ export async function GET(req: Request) {
         args.push(session.username);
         query += ` AND a.employee_id = $${args.length}`;
       }
+      query += " AND e.status = 'open' AND (p.status IS NULL OR p.status = 'open')";
     }
 
     if (event_id) {

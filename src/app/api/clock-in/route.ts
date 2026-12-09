@@ -39,8 +39,11 @@ export async function POST(req: Request) {
       `SELECT t.id, t.expires_at, d.name AS division_name
        FROM tokens t
        JOIN events e ON e.id = t.event_id
+       LEFT JOIN events p ON p.id = e.parent_event_id
        LEFT JOIN divisions d ON d.id = e.division_id
-       WHERE t.token = $1 AND t.event_id = $2`,
+       WHERE t.token = $1 AND t.event_id = $2
+         AND e.parent_event_id IS NOT NULL AND e.status = 'open'
+         AND (p.status IS NULL OR p.status = 'open')`,
       [token, event_id]
     );
     if (validToken.length === 0) {

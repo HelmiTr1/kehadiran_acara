@@ -34,9 +34,10 @@ export async function POST(req: Request) {
     let query = `
       SELECT t.id AS token_id, t.event_id, t.expires_at,
              e.name AS event_name, e.event_date, e.location,
-             d.name AS division_name
+             d.name AS division_name, e.status, p.status AS parent_status
       FROM tokens t
       JOIN events e ON e.id = t.event_id
+       LEFT JOIN events p ON p.id = e.parent_event_id
       LEFT JOIN divisions d ON d.id = e.division_id
       WHERE t.token = $1
     `;
@@ -54,6 +55,9 @@ export async function POST(req: Request) {
     }
 
     const row = result[0];
+    if (row.status === "closed" || row.parent_status === "closed") {
+      return NextResponse.json({ error: "Event utama sudah ditutup admin" }, { status: 410 });
+    }
     const expiresAt = new Date(row.expires_at);
     if (new Date() > new Date(expiresAt.getTime() + 60000)) {
       return NextResponse.json(

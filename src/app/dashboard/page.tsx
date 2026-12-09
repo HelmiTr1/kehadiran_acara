@@ -32,6 +32,12 @@ interface Event {
   user_id: number;
   division_name: string | null;
   division_id: number | null;
+  parent_event_id: number | null;
+  parent_name: string | null;
+  parent_status: string | null;
+  status: "open" | "closed";
+  is_main: boolean;
+  is_accessible: boolean;
 }
 
 interface Attendance {
@@ -130,6 +136,7 @@ export default function DashboardPage() {
     location: "",
     description: "",
     division_id: "" as string,
+    parent_event_id: "" as string,
   });
   const [createLoading, setCreateLoading] = useState(false);
   const [genTokenLoading, setGenTokenLoading] = useState<number | null>(null);
@@ -335,12 +342,13 @@ export default function DashboardPage() {
           location: newEvent.location,
           description: newEvent.description,
           division_id: newEvent.division_id ? Number(newEvent.division_id) : undefined,
+          parent_event_id: newEvent.parent_event_id ? Number(newEvent.parent_event_id) : undefined,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       success("Event berhasil dibuat");
-      setNewEvent({ name: "", event_date: "", location: "", description: "", division_id: "" });
+      setNewEvent({ name: "", event_date: "", location: "", description: "", division_id: "", parent_event_id: "" });
       setShowCreateForm(false);
       await fetchEvents();
     } catch (err: unknown) {
@@ -377,6 +385,7 @@ export default function DashboardPage() {
       const now = Date.now();
       const next: Record<number, number> = {};
       for (const ev of events) {
+        if (ev.is_main || ev.status === "closed" || ev.parent_status === "closed") continue;
         if (!ev.expires_at) continue;
         const remaining = Math.max(
           0,
@@ -625,6 +634,25 @@ export default function DashboardPage() {
       await fetchEvents();
     } catch (err: unknown) {
       error(err instanceof Error ? err.message : "Gagal menghapus event");
+    }
+  };
+
+  const handleCloseMainEvent = async (ev: Event) => {
+    try {
+      const res = await fetch("/api/events", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: ev.id, action: "close" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      success("Event utama ditutup. Semua sub event tidak bisa diakses lagi.");
+      if (selectedEventId && events.some((item) => item.id === selectedEventId && item.parent_event_id === ev.id)) {
+        setSelectedEventId(null);
+      }
+      await fetchEvents();
+    } catch (err: unknown) {
+      error(err instanceof Error ? err.message : "Gagal menutup event utama");
     }
   };
 
@@ -976,6 +1004,30 @@ export default function DashboardPage() {
                 >
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">
+                      Di bawah Event Utama
+                    </label>
+                    <select
+                      value={newEvent.parent_event_id}
+                      onChange={(e) =>
+                        setNewEvent({ ...newEvent, parent_event_id: e.target.value })
+                      }
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none text-gray-900"
+                    >
+                      <option value="">Buat Event Utama</option>
+                      {events
+                        .filter((event) => event.is_main && event.status === "open")
+                        .map((event) => (
+                          <option key={event.id} value={event.id}>
+                            Sub event dari: {event.name}
+                          </option>
+                        ))}
+                    </select>
+                    <p className="text-xs text-gray-400 mt-1">
+                      Data absensi dan token selalu berada di sub event.
+                    </p>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
                       Nama Event
                     </label>
                     <input
@@ -1077,11 +1129,14 @@ export default function DashboardPage() {
                 {events.map((ev) => (
                   <div
                     key={ev.id}
-                    className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden"
+                    className={`bg-white rounded-xl shadow-sm border overflow-hidden ${ev.is_main ? "border-blue-200" : "border-gray-100 ml-0 sm:ml-6"}`}
                   >
                     <div className="p-5">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0">
+                          <p className={`text-[11px] uppercase tracking-wide font-semibold mb-1 ${ev.is_main ? "text-blue-600" : "text-gray-400"}`}>
+                            {ev.is_main ? "Event Utama" : `Sub Event${ev.parent_name ? ` · ${ev.parent_name}` : ""}`}
+                          </p>
                           <h3 className="font-semibold text-gray-900">
                             {ev.name}
                           </h3>
@@ -1098,6 +1153,11 @@ export default function DashboardPage() {
                             <p className="text-xs text-gray-400 mt-0.5">
                               PIC: {ev.pic_name}
                             </p>
+                          )}
+                          {ev.status === "closed" && (
+                            <span className="inline-flex mt-2 items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-200 text-gray-600">
+                              Ditutup admin
+                            </span>
                           )}
                         </div>
                         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1121,7 +1181,7 @@ export default function DashboardPage() {
                                       <>
                                         Yakin ingin menghapus event{" "}
                                         <span className="font-semibold">
-                                          "{ev.name}"
+                                          &quot;{ev.name}&quot;
                                         </span>
                                         ? Semua kehadiran terkait akan ikut
                                         terhapus.
@@ -1138,9 +1198,24 @@ export default function DashboardPage() {
                                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                                 </svg>
                               </button>
+                              {user?.role === "admin" && ev.is_main && ev.status === "open" && (
+                                <button
+                                  onClick={() =>
+                                    setConfirmState({
+                                      title: "Tutup Event Utama",
+                                      message: <>Setelah ditutup, semua sub event di bawah <span className="font-semibold">&quot;{ev.name}&quot;</span> tidak bisa dipakai untuk scan, clock in, atau clock out.</>,
+                                      confirmLabel: "Tutup Event",
+                                      action: () => handleCloseMainEvent(ev),
+                                    })
+                                  }
+                                  className="px-3 py-2 bg-orange-50 hover:bg-orange-100 rounded-lg text-xs font-medium text-orange-700 transition-colors"
+                                >
+                                  Tutup Event
+                                </button>
+                              )}
                             </>
                           )}
-                          <button
+                          {!ev.is_main && ev.is_accessible && <button
                             onClick={() =>
                               ev.token ? setQrEvent(ev) : handleGenerateToken(ev.id)
                             }
@@ -1161,10 +1236,12 @@ export default function DashboardPage() {
                                 d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6zm-4-4h4v4h-4v-4z"
                               />
                             </svg>
-                          </button>
+                          </button>}
                           <div className="text-right">
                             <p className="text-xs text-gray-400 mb-1">Token</p>
-                            {ev.token ? (
+                            {ev.is_main ? (
+                              <span className="text-sm text-gray-400 italic">wadah sub event</span>
+                            ) : ev.token ? (
                               <>
                                 <span className="text-lg font-mono font-bold text-gray-900 tracking-widest">
                                   {ev.token}
@@ -1189,7 +1266,7 @@ export default function DashboardPage() {
                               </span>
                             )}
                           </div>
-                          <button
+                          {!ev.is_main && ev.is_accessible && <button
                             onClick={() => handleGenerateToken(ev.id)}
                             disabled={genTokenLoading === ev.id}
                             className="p-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-sm transition-colors disabled:opacity-50"
@@ -1212,13 +1289,13 @@ export default function DashboardPage() {
                                 />
                               </svg>
                             )}
-                          </button>
+                          </button>}
                         </div>
                       </div>
                     </div>
 
                     <div className="border-t border-gray-100 bg-gray-50 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-                      {user?.role !== "asisten" && (
+                      {user?.role !== "asisten" && !ev.is_main && ev.is_accessible && (
                       <button
                         onClick={() =>
                           setSelectedEventId(
@@ -1245,7 +1322,7 @@ export default function DashboardPage() {
                       )}
                     </div>
 
-                    {selectedEventId === ev.id && user?.role !== "asisten" && (
+                    {selectedEventId === ev.id && user?.role !== "asisten" && !ev.is_main && ev.is_accessible && (
                       <div className="border-t border-gray-100">
                         <div className="grid grid-cols-3 gap-4 p-4 bg-gray-50">
                           <div className="bg-white rounded-lg p-3 text-center shadow-sm">
@@ -1662,7 +1739,7 @@ export default function DashboardPage() {
                 Kelola Pengguna
               </h2>
               <p className="text-xs text-gray-400 mt-1">
-                Ubah role pengguna. Role "asisten" dikelola melalui tab Asisten.
+                Ubah role pengguna. Role &quot;asisten&quot; dikelola melalui tab Asisten.
               </p>
             </div>
             <div className="overflow-x-auto">

@@ -31,7 +31,12 @@ export async function POST(req: Request) {
     }
 
     const validToken = await sql.query(
-      "SELECT id, expires_at FROM tokens WHERE token = $1 AND event_id = $2",
+      `SELECT t.id, t.expires_at
+       FROM tokens t JOIN events e ON e.id = t.event_id
+       LEFT JOIN events p ON p.id = e.parent_event_id
+       WHERE t.token = $1 AND t.event_id = $2
+         AND e.parent_event_id IS NOT NULL AND e.status = 'open'
+         AND (p.status IS NULL OR p.status = 'open')`,
       [token, event_id]
     );
     if (validToken.length === 0) {

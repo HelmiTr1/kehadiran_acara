@@ -21,10 +21,10 @@ export async function POST(req: Request) {
 
   let event;
   if (session.role === "admin") {
-    event = await sql.query("SELECT id FROM events WHERE id = $1", [event_id]);
+    event = await sql.query("SELECT id, parent_event_id, status FROM events WHERE id = $1", [event_id]);
   } else if (session.role === "asisten") {
     event = await sql.query(
-      `SELECT id FROM events WHERE id = $1 AND (
+      `SELECT id, parent_event_id, status FROM events WHERE id = $1 AND (
          user_id = $2 OR user_id IN (
            SELECT pic_user_id FROM pic_assistants WHERE assistant_user_id = $2
          )
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     );
   } else {
     event = await sql.query(
-      "SELECT id FROM events WHERE id = $1 AND user_id = $2",
+      "SELECT id, parent_event_id, status FROM events WHERE id = $1 AND user_id = $2",
       [event_id, session.userId]
     );
   }
@@ -43,6 +43,13 @@ export async function POST(req: Request) {
       { error: "Event tidak ditemukan" },
       { status: 404 }
     );
+  }
+  if (event[0].parent_event_id == null) {
+    return NextResponse.json({ error: "Token hanya bisa dibuat untuk sub event" }, { status: 400 });
+  }
+  const parent = await sql.query("SELECT status FROM events WHERE id = $1", [event[0].parent_event_id]);
+  if (event[0].status === "closed" || parent[0]?.status === "closed") {
+    return NextResponse.json({ error: "Event utama sudah ditutup" }, { status: 409 });
   }
 
   const token = String(Math.floor(100000 + Math.random() * 900000));
