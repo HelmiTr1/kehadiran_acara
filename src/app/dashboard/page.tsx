@@ -7,6 +7,11 @@ import dynamic from "next/dynamic";
 import * as XLSX from "xlsx";
 import { notifyAuthLogout, useOnAuthLogout } from "@/lib/auth-sync";
 import { parseClockTime } from "@/lib/time";
+import {
+  canCreateEvent,
+  canGenerateEventToken,
+  canModifyEvent,
+} from "@/lib/event-access";
 import { useToast } from "@/lib/useToast";
 import ToastContainer from "@/components/Toast";
 import ConfirmModal from "@/components/ConfirmModal";
@@ -418,6 +423,7 @@ export default function DashboardPage() {
         );
         next[ev.id] = remaining;
         if (
+          canGenerateEventToken(user?.role ?? "") &&
           remaining <= 0 &&
           autoRegenedFor.current[ev.id] !== ev.expires_at
         ) {
@@ -430,7 +436,7 @@ export default function DashboardPage() {
     tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [events, handleGenerateToken]);
+  }, [events, handleGenerateToken, user?.role]);
 
   useEffect(() => {
     if (!qrEvent) return;
@@ -1025,15 +1031,17 @@ export default function DashboardPage() {
           <>
             <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
               <h2 className="text-lg font-semibold text-gray-900">Event</h2>
-              <button
-                onClick={() => setShowCreateForm(!showCreateForm)}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors"
-              >
-                + Buat Event
-              </button>
+              {canCreateEvent(user?.role ?? "") && (
+                <button
+                  onClick={() => setShowCreateForm(!showCreateForm)}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors"
+                >
+                  + Buat Event
+                </button>
+              )}
             </div>
 
-            {showCreateForm && (
+            {canCreateEvent(user?.role ?? "") && showCreateForm && (
               <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-6">
                 <h3 className="font-semibold text-gray-900 mb-4">Event Baru</h3>
                 <form
@@ -1222,8 +1230,7 @@ export default function DashboardPage() {
                           )}
                         </div>
                         <div className="flex flex-wrap items-center justify-end gap-2">
-                          {(user?.role === "admin" ||
-                            user?.id === ev.user_id) && (
+                          {canModifyEvent(user?.role ?? "", user?.id === ev.user_id) && (
                             <>
                               <button
                                 onClick={() => openEditEvent(ev)}
@@ -1276,7 +1283,8 @@ export default function DashboardPage() {
                               )}
                             </>
                           )}
-                          {!ev.is_main && ev.is_accessible && <button
+                          {!ev.is_main && ev.is_accessible &&
+                            (ev.token || canGenerateEventToken(user?.role ?? "")) && <button
                             onClick={() =>
                               ev.token ? setQrEvent(ev) : handleGenerateToken(ev.id)
                             }
@@ -1327,7 +1335,7 @@ export default function DashboardPage() {
                               </span>
                             )}
                           </div>
-                          {!ev.is_main && ev.is_accessible && <button
+                          {!ev.is_main && ev.is_accessible && canGenerateEventToken(user?.role ?? "") && <button
                             onClick={() => handleGenerateToken(ev.id)}
                             disabled={genTokenLoading === ev.id}
                             className="p-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-sm transition-colors disabled:opacity-50"
@@ -2278,19 +2286,21 @@ export default function DashboardPage() {
                 berlaku 5 menit.
               </p>
               <p className="text-xs text-gray-500 mt-1">
-                Token baru otomatis dibuat dalam {countdowns[qrEvent.id] ?? 0} detik
+                Masa aktif tersisa: {formatCountdown(countdowns[qrEvent.id] ?? 0)}
               </p>
             </div>
             <div className="flex gap-2 mt-5">
-              <button
-                onClick={async () => {
-                  await handleGenerateToken(qrEvent.id);
-                }}
-                disabled={genTokenLoading === qrEvent.id}
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 transition-colors"
-              >
-                {genTokenLoading === qrEvent.id ? "Membuat..." : "Generate Token Baru"}
-              </button>
+              {canGenerateEventToken(user?.role ?? "") && (
+                <button
+                  onClick={async () => {
+                    await handleGenerateToken(qrEvent.id);
+                  }}
+                  disabled={genTokenLoading === qrEvent.id}
+                  className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 transition-colors"
+                >
+                  {genTokenLoading === qrEvent.id ? "Membuat..." : "Generate Token Baru"}
+                </button>
+              )}
               <button
                 onClick={() => setQrEvent(null)}
                 className="px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold transition-colors"

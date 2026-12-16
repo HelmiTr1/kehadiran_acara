@@ -2,9 +2,11 @@ import { NextResponse } from "next/server";
 import getSql, { initDB } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import {
+  canCreateEvent,
   canCloseEvent,
   canCreateMainEvent,
   canCreateSubEventUnderMain,
+  canModifyEvent,
   getVisibleEventsQuery,
 } from "@/lib/event-access";
 
@@ -41,7 +43,7 @@ export async function GET() {
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (session.role === "user") return NextResponse.json({ error: "Hanya PIC / Asisten / Admin yang bisa membuat event" }, { status: 403 });
+  if (!canCreateEvent(session.role)) return NextResponse.json({ error: "Hanya PIC / Admin yang bisa membuat event" }, { status: 403 });
   await initDB();
   const sql = getSql();
   const { name, event_date, location, description, division_id, parent_event_id } = await req.json();
@@ -54,10 +56,7 @@ export async function POST(req: Request) {
   if (parentId) {
     const parent = await sql.query("SELECT id, user_id, parent_event_id, status FROM events WHERE id = $1", [parentId]);
     if (parent.length === 0 || parent[0].parent_event_id != null) return NextResponse.json({ error: "Event utama tidak ditemukan" }, { status: 404 });
-    let owned = canCreateSubEventUnderMain(session.role) || Number(parent[0].user_id) === session.userId;
-    if (!owned && session.role === "asisten") {
-      owned = (await sql.query("SELECT 1 FROM pic_assistants WHERE assistant_user_id = $1 AND pic_user_id = $2", [session.userId, parent[0].user_id])).length > 0;
-    }
+    const owned = canCreateSubEventUnderMain(session.role) || Number(parent[0].user_id) === session.userId;
     if (!owned) return NextResponse.json({ error: "Tidak ada akses ke event utama ini" }, { status: 403 });
     if (parent[0].status === "closed") return NextResponse.json({ error: "Event utama sudah ditutup admin" }, { status: 409 });
   }
@@ -77,6 +76,7 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "asisten") return NextResponse.json({ error: "Asisten hanya bisa melihat event" }, { status: 403 });
   await initDB();
   const sql = getSql();
   const body = await req.json();
@@ -95,7 +95,7 @@ export async function PATCH(req: Request) {
 
   const isAdmin = session.role === "admin";
   const isOwner = Number(event.user_id) === session.userId;
-  if (!isAdmin && !isOwner) return NextResponse.json({ error: "Tidak ada akses untuk mengubah event ini" }, { status: 403 });
+  if (!canModifyEvent(session.role, isOwner)) return NextResponse.json({ error: "Tidak ada akses untuk mengubah event ini" }, { status: 403 });
   if (event.status === "closed" || event.parent_status === "closed") return NextResponse.json({ error: "Event sudah ditutup dan tidak dapat diubah" }, { status: 409 });
   if (body.user_id !== undefined) {
     if (!isAdmin) return NextResponse.json({ error: "Hanya admin yang bisa mengganti PIC event" }, { status: 403 });
@@ -115,13 +115,14 @@ export async function PATCH(req: Request) {
 export async function DELETE(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "asisten") return NextResponse.json({ error: "Asisten hanya bisa melihat event" }, { status: 403 });
   await initDB();
   const sql = getSql();
   const { id } = await req.json();
   if (!id) return NextResponse.json({ error: "ID event wajib diisi" }, { status: 400 });
   const target = await sql.query("SELECT user_id FROM events WHERE id = $1", [id]);
   if (target.length === 0) return NextResponse.json({ error: "Event tidak ditemukan" }, { status: 404 });
-  if (session.role !== "admin" && Number(target[0].user_id) !== session.userId) return NextResponse.json({ error: "Tidak ada akses untuk menghapus event ini" }, { status: 403 });
+  if (!canModifyEvent(session.role, Number(target[0].user_id) === session.userId)) return NextResponse.json({ error: "Tidak ada akses untuk menghapus event ini" }, { status: 403 });
   await sql.query("DELETE FROM events WHERE id = $1", [id]);
   return NextResponse.json({ success: true, message: "Event berhasil dihapus" });
 }

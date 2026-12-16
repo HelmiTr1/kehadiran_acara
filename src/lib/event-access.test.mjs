@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   canCloseEvent,
+  canCreateEvent,
   canCreateMainEvent,
   canCreateSubEventUnderMain,
+  canGenerateEventToken,
+  canModifyEvent,
   getVisibleEventsQuery,
   isEventAccessible,
 } from "./event-access.ts";
@@ -34,6 +37,12 @@ test("PICs can see open main events even when another account created them", () 
   assert.match(query.sql, /e\.status = 'open'/);
 });
 
+test("assistants can see open events owned by their assigned PIC", () => {
+  const query = getVisibleEventsQuery({ role: "asisten", userId: 17 });
+  assert.match(query.sql, /SELECT pic_user_id FROM pic_assistants WHERE assistant_user_id = \$1/);
+  assert.deepEqual(query.args, [17]);
+});
+
 test("only admins can create main events", () => {
   assert.equal(canCreateMainEvent("admin"), true);
   assert.equal(canCreateMainEvent("pic"), false);
@@ -46,6 +55,25 @@ test("PICs can create their own sub events under an open main event", () => {
   assert.equal(canCreateSubEventUnderMain("admin"), true);
   assert.equal(canCreateSubEventUnderMain("asisten"), false);
   assert.equal(canCreateSubEventUnderMain("user"), false);
+});
+
+test("only PICs and admins can create events or generate tokens", () => {
+  for (const role of ["admin", "pic"]) {
+    assert.equal(canCreateEvent(role), true);
+    assert.equal(canGenerateEventToken(role), true);
+  }
+  for (const role of ["asisten", "user"]) {
+    assert.equal(canCreateEvent(role), false);
+    assert.equal(canGenerateEventToken(role), false);
+  }
+});
+
+test("assistants cannot edit or delete events, even when they own one", () => {
+  assert.equal(canModifyEvent("asisten", true), false);
+  assert.equal(canModifyEvent("asisten", false), false);
+  assert.equal(canModifyEvent("pic", true), true);
+  assert.equal(canModifyEvent("pic", false), false);
+  assert.equal(canModifyEvent("admin", false), true);
 });
 
 test("only admin can close a main event", () => {

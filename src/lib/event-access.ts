@@ -2,6 +2,18 @@ export type EventStatus = "open" | "closed";
 
 type EventListSession = { role: string; userId: number };
 
+export function canCreateEvent(role: string) {
+  return role === "admin" || role === "pic";
+}
+
+export function canGenerateEventToken(role: string) {
+  return role === "admin" || role === "pic";
+}
+
+export function canModifyEvent(role: string, isOwner: boolean) {
+  return role === "admin" || (role !== "asisten" && isOwner);
+}
+
 export function getVisibleEventsQuery(session: EventListSession) {
   if (session.role === "admin") return { sql: "", args: [] as number[] };
   if (session.role === "asisten") {

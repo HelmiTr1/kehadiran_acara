@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import getSql, { initDB } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { canGenerateEventToken } from "@/lib/event-access";
 
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!canGenerateEventToken(session.role)) {
+    return NextResponse.json({ error: "Hanya PIC / Admin yang bisa membuat token" }, { status: 403 });
   }
 
   await initDB();
@@ -22,15 +26,6 @@ export async function POST(req: Request) {
   let event;
   if (session.role === "admin") {
     event = await sql.query("SELECT id, parent_event_id, status FROM events WHERE id = $1", [event_id]);
-  } else if (session.role === "asisten") {
-    event = await sql.query(
-      `SELECT id, parent_event_id, status FROM events WHERE id = $1 AND (
-         user_id = $2 OR user_id IN (
-           SELECT pic_user_id FROM pic_assistants WHERE assistant_user_id = $2
-         )
-       )`,
-      [event_id, session.userId]
-    );
   } else {
     event = await sql.query(
       "SELECT id, parent_event_id, status FROM events WHERE id = $1 AND user_id = $2",
