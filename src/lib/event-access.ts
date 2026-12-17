@@ -14,6 +14,14 @@ export function canModifyEvent(role: string, isOwner: boolean) {
   return role === "admin" || (role !== "asisten" && isOwner);
 }
 
+export function canViewEventAttendance(
+  role: string,
+  isMainEvent: boolean,
+  isAccessible: boolean
+) {
+  return role !== "asisten" && !isMainEvent && (isAccessible || role === "admin");
+}
+
 export function getVisibleEventsQuery(session: EventListSession) {
   if (session.role === "admin") return { sql: "", args: [] as number[] };
   if (session.role === "asisten") {

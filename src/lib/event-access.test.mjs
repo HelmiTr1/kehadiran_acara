@@ -7,6 +7,7 @@ import {
   canCreateSubEventUnderMain,
   canGenerateEventToken,
   canModifyEvent,
+  canViewEventAttendance,
   getVisibleEventsQuery,
   isEventAccessible,
 } from "./event-access.ts";
@@ -74,6 +75,14 @@ test("assistants cannot edit or delete events, even when they own one", () => {
   assert.equal(canModifyEvent("pic", true), true);
   assert.equal(canModifyEvent("pic", false), false);
   assert.equal(canModifyEvent("admin", false), true);
+});
+
+test("admins can view attendance for closed sub events", () => {
+  assert.equal(canViewEventAttendance("admin", false, false), true);
+  assert.equal(canViewEventAttendance("admin", true, false), false);
+  assert.equal(canViewEventAttendance("pic", false, false), false);
+  assert.equal(canViewEventAttendance("asisten", false, false), false);
+  assert.equal(canViewEventAttendance("pic", false, true), true);
 });
 
 test("only admin can close a main event", () => {

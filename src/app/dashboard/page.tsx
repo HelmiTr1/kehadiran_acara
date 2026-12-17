@@ -11,6 +11,7 @@ import {
   canCreateEvent,
   canGenerateEventToken,
   canModifyEvent,
+  canViewEventAttendance,
 } from "@/lib/event-access";
 import { useToast } from "@/lib/useToast";
 import ToastContainer from "@/components/Toast";
@@ -221,7 +222,11 @@ export default function DashboardPage() {
       if (data.success) {
         setEvents(data.data);
         setSelectedEventId((current) =>
-          current !== null && !data.data.some((event: Event) => event.id === current && event.is_accessible)
+          current !== null &&
+          !data.data.some((event: Event) =>
+            event.id === current &&
+            canViewEventAttendance(user?.role ?? "", event.is_main, event.is_accessible)
+          )
             ? null
             : current
         );
@@ -229,7 +234,7 @@ export default function DashboardPage() {
     } catch {
       /* noop */
     }
-  }, []);
+  }, [user?.role]);
 
   const fetchRecords = useCallback(async (eventId?: number) => {
     setRecordsLoading(true);
@@ -1364,7 +1369,7 @@ export default function DashboardPage() {
                     </div>
 
                     <div className="border-t border-gray-100 bg-gray-50 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-                      {user?.role !== "asisten" && !ev.is_main && ev.is_accessible && (
+                      {canViewEventAttendance(user?.role ?? "", ev.is_main, ev.is_accessible) && (
                       <button
                         onClick={() =>
                           setSelectedEventId(
@@ -1391,7 +1396,8 @@ export default function DashboardPage() {
                       )}
                     </div>
 
-                    {selectedEventId === ev.id && user?.role !== "asisten" && !ev.is_main && ev.is_accessible && (
+                    {selectedEventId === ev.id &&
+                      canViewEventAttendance(user?.role ?? "", ev.is_main, ev.is_accessible) && (
                       <div className="border-t border-gray-100">
                         <div className="grid grid-cols-3 gap-4 p-4 bg-gray-50">
                           <div className="bg-white rounded-lg p-3 text-center shadow-sm">
