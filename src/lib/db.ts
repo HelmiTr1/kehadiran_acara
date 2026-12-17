@@ -100,12 +100,14 @@ async function _initDB() {
       token TEXT NOT NULL,
       expires_at TIMESTAMPTZ NOT NULL,
       created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
       UNIQUE(event_id)
     )
   `);
   await sql.query(`
     DO $$ BEGIN
       ALTER TABLE tokens ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
+      ALTER TABLE tokens ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
     EXCEPTION WHEN duplicate_column THEN NULL;
     END $$
   `);

@@ -7,7 +7,17 @@ export function canCreateEvent(role: string) {
 }
 
 export function canGenerateEventToken(role: string) {
-  return role === "admin" || role === "pic";
+  return role === "admin" || role === "pic" || role === "asisten";
+}
+
+export function canGenerateTokenForEvent(
+  role: string,
+  isOwnerOrAssigned: boolean
+) {
+  return (
+    role === "admin" ||
+    (canGenerateEventToken(role) && isOwnerOrAssigned)
+  );
 }
 
 export function canModifyEvent(role: string, isOwner: boolean) {

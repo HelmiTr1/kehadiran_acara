@@ -34,10 +34,14 @@ export async function POST(req: Request) {
     let query = `
       SELECT t.id AS token_id, t.event_id, t.expires_at,
              e.name AS event_name, e.event_date, e.location,
+              COALESCE(issuer.name, owner.name) AS token_source_name,
+              COALESCE(issuer.role, owner.role) AS token_source_role,
              d.name AS division_name, e.status, p.status AS parent_status
       FROM tokens t
       JOIN events e ON e.id = t.event_id
-       LEFT JOIN events p ON p.id = e.parent_event_id
+            LEFT JOIN users issuer ON issuer.id = t.created_by_user_id
+            LEFT JOIN users owner ON owner.id = e.user_id
+            LEFT JOIN events p ON p.id = e.parent_event_id
       LEFT JOIN divisions d ON d.id = e.division_id
       WHERE t.token = $1
     `;
@@ -96,6 +100,10 @@ export async function POST(req: Request) {
         event_date: row.event_date,
         location: row.location,
         division: row.division_name || "",
+        token_source: {
+          name: row.token_source_name || null,
+          role: row.token_source_role || null,
+        },
       },
       token,
       attendance: att[0] || null,

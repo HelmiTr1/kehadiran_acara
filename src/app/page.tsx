@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { parseClockTime } from "@/lib/time";
 import dynamic from "next/dynamic";
 import { notifyAuthLogout, useOnAuthLogout } from "@/lib/auth-sync";
+import { getTokenSourceLabel } from "@/lib/token-source";
 import { useToast } from "@/lib/useToast";
 import ToastContainer from "@/components/Toast";
 
@@ -50,6 +51,8 @@ type MyEvent = {
 export default function HomePage() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
+  const [impersonating, setImpersonating] = useState(false);
+  const [endingImpersonation, setEndingImpersonation] = useState(false);
   const [loadingUser, setLoadingUser] = useState(true);
   const [myEvents, setMyEvents] = useState<MyEvent[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
@@ -58,7 +61,14 @@ export default function HomePage() {
   const [tokenInput, setTokenInput] = useState("");
   const [scanLoading, setScanLoading] = useState(false);
   const [scanned, setScanned] = useState<{
-    event: { event_id: number; event_name: string; event_date: string; location: string; division: string };
+    event: {
+      event_id: number;
+      event_name: string;
+      event_date: string;
+      location: string;
+      division: string;
+      token_source: { name: string | null; role: string | null };
+    };
     attendance: { id: number; clock_in: string; clock_out: string | null } | null;
     token: string;
     active_attendance: {
@@ -93,7 +103,10 @@ export default function HomePage() {
     try {
       const res = await fetch("/api/auth/me");
       const data = await res.json();
-      if (res.ok) setUser(data.user);
+      if (res.ok) {
+        setUser(data.user);
+        setImpersonating(data.impersonating === true);
+      }
     } catch {
       /* noop */
     } finally {
@@ -269,6 +282,20 @@ export default function HomePage() {
     }
   };
 
+  const handleStopImpersonation = async () => {
+    setEndingImpersonation(true);
+    try {
+      const res = await fetch("/api/admin/impersonate/stop", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      router.replace("/dashboard");
+      router.refresh();
+    } catch (err: unknown) {
+      error(err instanceof Error ? err.message : "Gagal kembali ke akun admin");
+      setEndingImpersonation(false);
+    }
+  };
+
   return (
     <main className="min-h-screen bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800 pb-16">
       <header className="bg-white/10 backdrop-blur-sm border-b border-white/10">
@@ -314,6 +341,23 @@ export default function HomePage() {
           </div>
         </div>
       </header>
+
+      {impersonating && (
+        <div className="bg-amber-300 text-amber-950">
+          <div className="max-w-lg mx-auto px-4 py-2 flex items-center justify-between gap-3">
+            <p className="text-xs font-semibold min-w-0">
+              Mode testing sebagai {user?.name}
+            </p>
+            <button
+              onClick={handleStopImpersonation}
+              disabled={endingImpersonation}
+              className="shrink-0 rounded-md bg-amber-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-black disabled:opacity-60"
+            >
+              {endingImpersonation ? "Kembali..." : "Kembali ke Admin"}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="max-w-lg mx-auto px-4 mt-6 space-y-6">
         <div className="text-center">
@@ -626,6 +670,12 @@ export default function HomePage() {
                   <p className="text-sm text-gray-500">
                     {scanned.event.event_date}
                     {scanned.event.location ? ` — ${scanned.event.location}` : ""}
+                  </p>
+                  <p className="text-sm text-blue-800 mt-2 border-t border-blue-100 pt-2">
+                    QR / token dari{" "}
+                    <span className="font-semibold">
+                      {getTokenSourceLabel(scanned.event.token_source)}
+                    </span>
                   </p>
                 </div>
 

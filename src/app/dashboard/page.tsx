@@ -177,6 +177,7 @@ export default function DashboardPage() {
   const [roleDraft, setRoleDraft] = useState<Record<number, string>>({});
   const [roleSaving, setRoleSaving] = useState<number | null>(null);
   const [deletingUser, setDeletingUser] = useState<number | null>(null);
+  const [impersonatingUserId, setImpersonatingUserId] = useState<number | null>(null);
   const [resetTarget, setResetTarget] = useState<{
     id: number;
     name: string;
@@ -546,6 +547,25 @@ export default function DashboardPage() {
       error(err instanceof Error ? err.message : "Gagal menghapus user");
     } finally {
       setDeletingUser(null);
+    }
+  };
+
+  const handleImpersonateUser = async (userId: number) => {
+    setImpersonatingUserId(userId);
+    try {
+      const res = await fetch("/api/admin/impersonate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: userId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      router.replace("/");
+      router.refresh();
+    } catch (err: unknown) {
+      error(err instanceof Error ? err.message : "Gagal masuk sebagai user");
+    } finally {
+      setImpersonatingUserId(null);
     }
   };
 
@@ -1898,6 +1918,16 @@ export default function DashboardPage() {
                           >
                             {roleSaving === u.id ? "Menyimpan..." : "Simpan"}
                           </button>
+                          {u.role === "user" && (
+                            <button
+                              onClick={() => handleImpersonateUser(u.id)}
+                              disabled={impersonatingUserId !== null}
+                              className="px-3 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-medium disabled:opacity-40 transition-colors"
+                              title={`Buka aplikasi sebagai ${u.name}`}
+                            >
+                              {impersonatingUserId === u.id ? "Membuka..." : "Tes sebagai user"}
+                            </button>
+                          )}
                           <button
                             onClick={() => {
                               setResetTarget({

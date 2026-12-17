@@ -23,12 +23,14 @@ export type SessionPayload = {
   username: string;
   name: string;
   role: "admin" | "pic" | "asisten" | "user";
+  impersonatorId?: number;
+  impersonationExpiresAt?: number;
 };
 
 export async function createSessionToken(payload: SessionPayload) {
   return new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
-    .setExpirationTime("30d")
+    .setExpirationTime(payload.impersonationExpiresAt ?? "30d")
     .sign(JWT_SECRET);
 }
 
@@ -65,11 +67,16 @@ export async function getSession() {
       [payload.userId]
     );
     if (user.length === 0) return null;
+    const impersonatorId = Number.isInteger(payload.impersonatorId)
+      ? payload.impersonatorId
+      : undefined;
     return {
       userId: user[0].id,
       username: user[0].username,
       name: user[0].name,
-      role: user[0].role,
+      role: impersonatorId ? "user" : user[0].role,
+      impersonatorId,
+      impersonationExpiresAt: payload.impersonationExpiresAt,
     };
   } catch {
     return payload;

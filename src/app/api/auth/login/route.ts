@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import getSql, { initDB } from "@/lib/db";
 import { verifyPassword, createSessionToken, sessionCookieOptions, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { ADMIN_SESSION_BACKUP_COOKIE_NAME } from "@/lib/auth-impersonation";
 
 export async function POST(req: Request) {
   try {
@@ -50,6 +51,10 @@ export async function POST(req: Request) {
       employee_id: user.employee_id || user.username,
     });
     response.cookies.set(SESSION_COOKIE_NAME, token, sessionCookieOptions());
+    response.cookies.set(ADMIN_SESSION_BACKUP_COOKIE_NAME, "", {
+      ...sessionCookieOptions(),
+      maxAge: 0,
+    });
 
     return response;
   } catch (error) {

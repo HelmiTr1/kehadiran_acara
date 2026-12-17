@@ -21,15 +21,21 @@ async function sessionResponse(session: Awaited<ReturnType<typeof getSession>>) 
       { status: 404, headers: { "Cache-Control": "no-store" } }
     );
   }
+  const currentUser = {
+    ...user[0],
+    role: session.impersonatorId ? "user" : user[0].role,
+  };
   const response = NextResponse.json(
-    { success: true, user: user[0] },
+    { success: true, user: currentUser, impersonating: Boolean(session.impersonatorId) },
     { headers: { "Cache-Control": "no-store" } }
   );
   const token = await createSessionToken({
     userId: session.userId,
     username: session.username,
     name: session.name,
-    role: session.role,
+    role: session.impersonatorId ? "user" : session.role,
+    impersonatorId: session.impersonatorId,
+    impersonationExpiresAt: session.impersonationExpiresAt,
   });
   response.cookies.set(SESSION_COOKIE_NAME, token, sessionCookieOptions());
   return response;

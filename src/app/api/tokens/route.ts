@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import getSql, { initDB } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { canGenerateEventToken } from "@/lib/event-access";
+import {
+  canGenerateEventToken,
+  canGenerateTokenForEvent,
+} from "@/lib/event-access";
 
 export async function POST(req: Request) {
   const session = await getSession();
@@ -9,7 +12,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   if (!canGenerateEventToken(session.role)) {
-    return NextResponse.json({ error: "Hanya PIC / Admin yang bisa membuat token" }, { status: 403 });
+    return NextResponse.json({ error: "Hanya PIC, asisten PIC, atau admin yang bisa membuat token" }, { status: 403 });
   }
 
   await initDB();
@@ -26,6 +29,15 @@ export async function POST(req: Request) {
   let event;
   if (session.role === "admin") {
     event = await sql.query("SELECT id, parent_event_id, status FROM events WHERE id = $1", [event_id]);
+  } else if (session.role === "asisten") {
+    event = await sql.query(
+      `SELECT id, parent_event_id, status FROM events WHERE id = $1 AND (
+         user_id = $2 OR user_id IN (
+           SELECT pic_user_id FROM pic_assistants WHERE assistant_user_id = $2
+         )
+       )`,
+      [event_id, session.userId]
+    );
   } else {
     event = await sql.query(
       "SELECT id, parent_event_id, status FROM events WHERE id = $1 AND user_id = $2",
@@ -33,6 +45,9 @@ export async function POST(req: Request) {
     );
   }
 
+  if (!canGenerateTokenForEvent(session.role, event.length > 0)) {
+    return NextResponse.json({ error: "Tidak ada akses untuk membuat token event ini" }, { status: 403 });
+  }
   if (event.length === 0) {
     return NextResponse.json(
       { error: "Event tidak ditemukan" },
@@ -50,13 +65,14 @@ export async function POST(req: Request) {
   const token = String(Math.floor(100000 + Math.random() * 900000));
 
   await sql.query(
-    `INSERT INTO tokens (event_id, token, expires_at)
-     VALUES ($1, $2, CURRENT_TIMESTAMP + INTERVAL '5 minutes')
+    `INSERT INTO tokens (event_id, token, expires_at, created_by_user_id)
+     VALUES ($1, $2, CURRENT_TIMESTAMP + INTERVAL '5 minutes', $3)
      ON CONFLICT (event_id) DO UPDATE
        SET token = $2,
            expires_at = CURRENT_TIMESTAMP + INTERVAL '5 minutes',
+           created_by_user_id = $3,
            created_at = CURRENT_TIMESTAMP`,
-    [event_id, token]
+    [event_id, token, session.userId]
   );
 
   return NextResponse.json({ success: true, token });

@@ -6,6 +6,7 @@ import {
   canCreateMainEvent,
   canCreateSubEventUnderMain,
   canGenerateEventToken,
+  canGenerateTokenForEvent,
   canModifyEvent,
   canViewEventAttendance,
   getVisibleEventsQuery,
@@ -58,15 +59,24 @@ test("PICs can create their own sub events under an open main event", () => {
   assert.equal(canCreateSubEventUnderMain("user"), false);
 });
 
-test("only PICs and admins can create events or generate tokens", () => {
-  for (const role of ["admin", "pic"]) {
-    assert.equal(canCreateEvent(role), true);
-    assert.equal(canGenerateEventToken(role), true);
-  }
-  for (const role of ["asisten", "user"]) {
-    assert.equal(canCreateEvent(role), false);
-    assert.equal(canGenerateEventToken(role), false);
-  }
+test("assistants can generate tokens but cannot create events", () => {
+  assert.equal(canCreateEvent("admin"), true);
+  assert.equal(canCreateEvent("pic"), true);
+  assert.equal(canCreateEvent("asisten"), false);
+  assert.equal(canCreateEvent("user"), false);
+  assert.equal(canGenerateEventToken("admin"), true);
+  assert.equal(canGenerateEventToken("pic"), true);
+  assert.equal(canGenerateEventToken("asisten"), true);
+  assert.equal(canGenerateEventToken("user"), false);
+});
+
+test("only assigned PICs and assistants can generate a token for their event", () => {
+  assert.equal(canGenerateTokenForEvent("admin", false), true);
+  assert.equal(canGenerateTokenForEvent("pic", true), true);
+  assert.equal(canGenerateTokenForEvent("pic", false), false);
+  assert.equal(canGenerateTokenForEvent("asisten", true), true);
+  assert.equal(canGenerateTokenForEvent("asisten", false), false);
+  assert.equal(canGenerateTokenForEvent("user", true), false);
 });
 
 test("assistants cannot edit or delete events, even when they own one", () => {
