@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import getSql, { initDB } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { splitSessionByDay, workSecondsForDate } from "@/lib/time";
+import { buildEventAttendanceRecap } from "@/lib/event-attendance-recap";
 
 export async function GET(req: Request) {
   try {
@@ -21,8 +22,32 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const eventId = searchParams.get("event_id");
 
+    let eventQuery = `
+      SELECT e.id AS event_id, e.name AS event_name, e.event_date
+      FROM events e
+      LEFT JOIN events p ON p.id = e.parent_event_id
+      WHERE e.parent_event_id IS NOT NULL
+    `;
+    const eventArgs: string[] = [];
+    if (session.role !== "admin") {
+      eventArgs.push(String(session.userId));
+      eventQuery += ` AND e.user_id = $${eventArgs.length} AND e.status = 'open' AND (p.status IS NULL OR p.status = 'open')`;
+    }
+    if (eventId) {
+      eventArgs.push(eventId);
+      eventQuery += ` AND e.id = $${eventArgs.length}`;
+    }
+    eventQuery += " ORDER BY e.event_date DESC, e.id DESC";
+
+    const [eventRows, participantRows] = await Promise.all([
+      sql.query(eventQuery, eventArgs),
+      sql.query(
+        "SELECT id, employee_id, name FROM users WHERE role = 'user' ORDER BY name ASC"
+      ),
+    ]);
+
     let query = `
-      SELECT a.employee_id, a.employee_name, a.division, a.event_id,
+      SELECT a.user_id AS attendance_user_id, a.employee_id, a.employee_name, a.division, a.event_id,
              a.clock_in, a.clock_out, a.date AS att_date,
              e.name AS event_name, e.event_date
       FROM attendance a
@@ -45,6 +70,24 @@ export async function GET(req: Request) {
     query += ` ORDER BY a.id ASC`;
 
     const rows = await sql.query(query, args);
+    const eventRecap = buildEventAttendanceRecap(
+      eventRows.map((row) => ({
+        event_id: Number(row.event_id),
+        event_name: String(row.event_name),
+        event_date: String(row.event_date),
+      })),
+      participantRows.map((row) => ({
+        id: Number(row.id),
+        employee_id: row.employee_id ? String(row.employee_id) : null,
+        name: String(row.name),
+      })),
+      rows.map((row) => ({
+        event_id: row.event_id,
+        date: row.att_date,
+        user_id: row.attendance_user_id,
+        employee_id: row.employee_id,
+      }))
+    );
 
     const perUser = new Map<
       string,
@@ -145,7 +188,31 @@ export async function GET(req: Request) {
       (a, b) => b.total_seconds - a.total_seconds || a.employee_name.localeCompare(b.employee_name)
     );
 
-    return NextResponse.json({ success: true, data });
+    const eventHours = new Map<
+      number,
+      { event_id: number; event_name: string; event_date: string; work_seconds: number; overtime_seconds: number }
+    >();
+    for (const user of perUser.values()) {
+      for (const event of user.events.values()) {
+        const total = eventHours.get(event.event_id) ?? {
+          event_id: event.event_id,
+          event_name: event.event_name,
+          event_date: event.event_date,
+          work_seconds: 0,
+          overtime_seconds: 0,
+        };
+        total.work_seconds += event.work_seconds;
+        total.overtime_seconds += event.overtime_seconds;
+        eventHours.set(event.event_id, total);
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      data,
+      event_recap: eventRecap,
+      event_hours: Array.from(eventHours.values()),
+    });
   } catch (error) {
     console.error("Summary error:", error);
     return NextResponse.json(

@@ -114,6 +114,26 @@ interface SummaryUser {
   }[];
 }
 
+interface EventDateRecap {
+  event_id: number;
+  event_name: string;
+  event_date: string;
+  date: string;
+  total_users: number;
+  logged_in_count: number;
+  not_logged_in_count: number;
+  logged_in: { id: number; employee_id: string | null; name: string }[];
+  not_logged_in: { id: number; employee_id: string | null; name: string }[];
+}
+
+interface EventHours {
+  event_id: number;
+  event_name: string;
+  event_date: string;
+  work_seconds: number;
+  overtime_seconds: number;
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<{
@@ -133,6 +153,8 @@ export default function DashboardPage() {
   const [asistenLoading, setAsistenLoading] = useState(false);
   const [divisionsLoading, setDivisionsLoading] = useState(false);
   const [summaryData, setSummaryData] = useState<SummaryUser[]>([]);
+  const [eventRecap, setEventRecap] = useState<EventDateRecap[]>([]);
+  const [eventHours, setEventHours] = useState<EventHours[]>([]);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [expandedUser, setExpandedUser] = useState<string | null>(null);
 
@@ -309,7 +331,11 @@ export default function DashboardPage() {
     try {
       const res = await fetch("/api/summary");
       const data = await res.json();
-      if (data.success) setSummaryData(data.data);
+      if (data.success) {
+        setSummaryData(data.data);
+        setEventRecap(data.event_recap ?? []);
+        setEventHours(data.event_hours ?? []);
+      }
     } catch {
       /* noop */
     } finally {
@@ -1583,6 +1609,81 @@ export default function DashboardPage() {
 
         {activeTab === "rekap" && (
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+            <section className="mb-8">
+              <h2 className="text-lg font-semibold text-gray-900 mb-1">
+                Rekap Jam dan Login per Event
+              </h2>
+              <p className="text-xs text-gray-500 mb-4">
+                Peserta pembanding adalah semua akun dengan role user. Total jam ditampilkan sebagai akumulasi seluruh tanggal dalam event.
+              </p>
+              {summaryLoading ? (
+                <p className="py-6 text-center text-sm text-gray-400">Memuat rekap event...</p>
+              ) : eventRecap.length === 0 ? (
+                <p className="py-6 text-center text-sm text-gray-400">Belum ada event untuk direkap.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-gray-200">
+                        <th className="text-left px-3 py-2 font-semibold text-gray-600">Event</th>
+                        <th className="text-left px-3 py-2 font-semibold text-gray-600">Tanggal</th>
+                        <th className="text-right px-3 py-2 font-semibold text-gray-600">Login</th>
+                        <th className="text-right px-3 py-2 font-semibold text-gray-600">Belum login</th>
+                        <th className="text-right px-3 py-2 font-semibold text-gray-600">Jam kerja event</th>
+                        <th className="text-right px-3 py-2 font-semibold text-gray-600">Lembur event</th>
+                        <th className="text-left px-3 py-2 font-semibold text-gray-600">Daftar absen</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {eventRecap.map((entry) => {
+                        const hours = eventHours.find((item) => item.event_id === entry.event_id);
+                        return (
+                          <tr key={`${entry.event_id}-${entry.date}`} className="align-top hover:bg-gray-50">
+                            <td className="px-3 py-3 font-medium text-gray-900">{entry.event_name}</td>
+                            <td className="px-3 py-3 whitespace-nowrap text-gray-700">
+                              {entry.date}
+                              {entry.date !== entry.event_date && (
+                                <span className="block text-xs text-gray-400">tanggal event: {entry.event_date}</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 text-right text-green-700">
+                              {entry.logged_in_count}/{entry.total_users}
+                            </td>
+                            <td className="px-3 py-3 text-right font-medium text-red-700">
+                              {entry.not_logged_in_count}
+                            </td>
+                            <td className="px-3 py-3 whitespace-nowrap text-right text-gray-700">
+                              {formatHours(hours?.work_seconds ?? 0)}
+                            </td>
+                            <td className="px-3 py-3 whitespace-nowrap text-right text-orange-600">
+                              {formatHours(hours?.overtime_seconds ?? 0)}
+                            </td>
+                            <td className="px-3 py-3 min-w-52">
+                              {entry.not_logged_in.length === 0 ? (
+                                <span className="text-green-700">Semua sudah login</span>
+                              ) : (
+                                <details>
+                                  <summary className="cursor-pointer text-red-700 hover:underline">
+                                    Lihat {entry.not_logged_in_count} user
+                                  </summary>
+                                  <ul className="mt-2 space-y-1 text-xs text-gray-700">
+                                    {entry.not_logged_in.map((participant) => (
+                                      <li key={participant.id}>
+                                        {participant.employee_id || "Tanpa ID"} · {participant.name}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </details>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h2 className="text-lg font-semibold text-gray-900">
                 Total Jam Kerja per User
