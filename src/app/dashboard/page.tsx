@@ -7,6 +7,7 @@ import dynamic from "next/dynamic";
 import * as XLSX from "xlsx";
 import { notifyAuthLogout, useOnAuthLogout } from "@/lib/auth-sync";
 import { parseClockTime } from "@/lib/time";
+import { flattenEventHoursByUser } from "@/lib/event-attendance-recap";
 import {
   canCreateEvent,
   canGenerateEventToken,
@@ -157,6 +158,7 @@ export default function DashboardPage() {
   const [eventHours, setEventHours] = useState<EventHours[]>([]);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [expandedUser, setExpandedUser] = useState<string | null>(null);
+  const eventHoursByUser = flattenEventHoursByUser(summaryData);
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newEvent, setNewEvent] = useState({
@@ -352,7 +354,6 @@ export default function DashboardPage() {
     const refreshVisibleEvents = () => {
       if (document.visibilityState === "visible") {
         void fetchEvents();
-        if (activeTab === "rekap") void fetchSummary();
       }
     };
     const interval = window.setInterval(refreshVisibleEvents, 15000);
@@ -363,7 +364,7 @@ export default function DashboardPage() {
       document.removeEventListener("visibilitychange", refreshVisibleEvents);
       window.removeEventListener("focus", refreshVisibleEvents);
     };
-  }, [activeTab, fetchEvents, fetchSummary]);
+  }, [fetchEvents]);
 
   useEffect(() => {
     if (user?.role === "admin") fetchPics();
@@ -864,26 +865,28 @@ export default function DashboardPage() {
       { wch: 18 },
     ];
 
-    const detailRows: Record<string, string | number>[] = [];
-    summaryData.forEach((u) => {
-      u.events.forEach((e) => {
-        detailRows.push({
-          "ID Karyawan": u.employee_id,
-          Nama: u.employee_name,
-          Event: e.event_name,
-          "Tanggal Event": e.event_date,
-          "Sesi (masuk)": e.clock_ins,
-          Selesai: e.clock_outs,
-          "Jam Kerja": formatHours(e.work_seconds),
-          Lembur: formatHours(e.overtime_seconds),
-          Durasi: formatHours(e.seconds),
-        });
-      });
-    });
+    const detailRows = eventHoursByUser.map((row) => ({
+      "ID Karyawan": row.employee_id,
+      Nama: row.employee_name,
+      Divisi: row.division || "-",
+      "ID Event": row.event_id,
+      Event: row.event_name,
+      "Tanggal Event": row.event_date,
+      "Sesi Masuk": row.clock_ins,
+      "Sesi Selesai": row.clock_outs,
+      "Jam Kerja": formatHours(row.work_seconds),
+      Lembur: formatHours(row.overtime_seconds),
+      "Total Durasi": formatHours(row.seconds),
+      "Jam Kerja (jam desimal)": Number((row.work_seconds / 3600).toFixed(2)),
+      "Lembur (jam desimal)": Number((row.overtime_seconds / 3600).toFixed(2)),
+      "Total (jam desimal)": Number((row.seconds / 3600).toFixed(2)),
+    }));
     const wsDetail = XLSX.utils.json_to_sheet(detailRows);
     wsDetail["!cols"] = [
       { wch: 15 },
       { wch: 22 },
+      { wch: 16 },
+      { wch: 10 },
       { wch: 24 },
       { wch: 14 },
       { wch: 12 },
@@ -891,6 +894,9 @@ export default function DashboardPage() {
       { wch: 12 },
       { wch: 10 },
       { wch: 12 },
+      { wch: 20 },
+      { wch: 20 },
+      { wch: 18 },
     ];
 
     const wb = XLSX.utils.book_new();
@@ -1611,12 +1617,12 @@ export default function DashboardPage() {
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
             <section className="mb-8">
               <h2 className="text-lg font-semibold text-gray-900 mb-1">
-                Rekap Jam dan Login per Event
+                Rekap Login per Event
               </h2>
               <p className="text-xs text-gray-500 mb-4">
-                Peserta pembanding adalah semua akun dengan role user. Total jam ditampilkan sebagai akumulasi seluruh tanggal dalam event.
+                Peserta pembanding adalah semua akun dengan role user. Rekap login ditampilkan per tanggal.
               </p>
-              {summaryLoading ? (
+              {summaryLoading && eventRecap.length === 0 ? (
                 <p className="py-6 text-center text-sm text-gray-400">Memuat rekap event...</p>
               ) : eventRecap.length === 0 ? (
                 <p className="py-6 text-center text-sm text-gray-400">Belum ada event untuk direkap.</p>
@@ -1629,14 +1635,11 @@ export default function DashboardPage() {
                         <th className="text-left px-3 py-2 font-semibold text-gray-600">Tanggal</th>
                         <th className="text-right px-3 py-2 font-semibold text-gray-600">Login</th>
                         <th className="text-right px-3 py-2 font-semibold text-gray-600">Belum login</th>
-                        <th className="text-right px-3 py-2 font-semibold text-gray-600">Jam kerja event</th>
-                        <th className="text-right px-3 py-2 font-semibold text-gray-600">Lembur event</th>
                         <th className="text-left px-3 py-2 font-semibold text-gray-600">Daftar absen</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
                       {eventRecap.map((entry) => {
-                        const hours = eventHours.find((item) => item.event_id === entry.event_id);
                         return (
                           <tr key={`${entry.event_id}-${entry.date}`} className="align-top hover:bg-gray-50">
                             <td className="px-3 py-3 font-medium text-gray-900">{entry.event_name}</td>
@@ -1651,12 +1654,6 @@ export default function DashboardPage() {
                             </td>
                             <td className="px-3 py-3 text-right font-medium text-red-700">
                               {entry.not_logged_in_count}
-                            </td>
-                            <td className="px-3 py-3 whitespace-nowrap text-right text-gray-700">
-                              {formatHours(hours?.work_seconds ?? 0)}
-                            </td>
-                            <td className="px-3 py-3 whitespace-nowrap text-right text-orange-600">
-                              {formatHours(hours?.overtime_seconds ?? 0)}
                             </td>
                             <td className="px-3 py-3 min-w-52">
                               {entry.not_logged_in.length === 0 ? (
@@ -1673,6 +1670,103 @@ export default function DashboardPage() {
                                       </li>
                                     ))}
                                   </ul>
+                                </details>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+            <section className="mb-8">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                <h2 className="text-lg font-semibold text-gray-900">
+                  Rekap Jam per Event
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => void fetchSummary()}
+                  disabled={summaryLoading}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
+                >
+                  <svg className={`w-4 h-4 ${summaryLoading ? "animate-spin" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M20 11a8.1 8.1 0 00-14.9-4M4 4v3h3m-3 6a8.1 8.1 0 0014.9 4M20 20v-3h-3" />
+                  </svg>
+                  {summaryLoading ? "Memuat..." : "Perbarui rekap"}
+                </button>
+              </div>
+              <p className="text-xs text-gray-500 mb-4">
+                Total jam kerja dan lembur tiap event, dengan rincian peserta yang memiliki catatan kehadiran.
+              </p>
+              {summaryLoading && eventRecap.length === 0 ? (
+                <p className="py-6 text-center text-sm text-gray-400">Memuat rekap jam...</p>
+              ) : eventRecap.length === 0 ? (
+                <p className="py-6 text-center text-sm text-gray-400">Belum ada event untuk direkap.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-gray-200">
+                        <th className="text-left px-3 py-2 font-semibold text-gray-600">Event</th>
+                        <th className="text-left px-3 py-2 font-semibold text-gray-600">Tanggal</th>
+                        <th className="text-right px-3 py-2 font-semibold text-gray-600">Jam kerja</th>
+                        <th className="text-right px-3 py-2 font-semibold text-gray-600">Lembur</th>
+                        <th className="text-right px-3 py-2 font-semibold text-gray-600">Total</th>
+                        <th className="text-left px-3 py-2 font-semibold text-gray-600">Rincian user</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {Array.from(
+                        new Map(eventRecap.map((entry) => [entry.event_id, entry])).values()
+                      ).map((entry) => {
+                        const hours = eventHours.find((item) => item.event_id === entry.event_id);
+                        const users = eventHoursByUser.filter((row) => row.event_id === entry.event_id);
+                        const workSeconds = hours?.work_seconds ?? 0;
+                        const overtimeSeconds = hours?.overtime_seconds ?? 0;
+                        return (
+                          <tr key={entry.event_id} className="align-top hover:bg-gray-50">
+                            <td className="px-3 py-3 font-medium text-gray-900">{entry.event_name}</td>
+                            <td className="px-3 py-3 whitespace-nowrap text-gray-700">{entry.event_date}</td>
+                            <td className="px-3 py-3 whitespace-nowrap text-right text-gray-700">{formatHours(workSeconds)}</td>
+                            <td className="px-3 py-3 whitespace-nowrap text-right text-orange-600">{formatHours(overtimeSeconds)}</td>
+                            <td className="px-3 py-3 whitespace-nowrap text-right font-semibold text-gray-900">{formatHours(workSeconds + overtimeSeconds)}</td>
+                            <td className="px-3 py-3 min-w-48">
+                              {users.length === 0 ? (
+                                <span className="text-gray-400">Belum ada data</span>
+                              ) : (
+                                <details>
+                                  <summary className="cursor-pointer text-blue-700 hover:underline">
+                                    Lihat {users.length} user
+                                  </summary>
+                                  <div className="mt-2 overflow-x-auto">
+                                    <table className="w-full min-w-[620px] text-xs">
+                                      <thead>
+                                        <tr className="border-b border-gray-200 text-left text-gray-500">
+                                          <th className="py-1.5 pr-3">ID</th>
+                                          <th className="py-1.5 pr-3">Nama</th>
+                                          <th className="py-1.5 pr-3">Divisi</th>
+                                          <th className="py-1.5 pr-3 text-right">Jam kerja</th>
+                                          <th className="py-1.5 pr-3 text-right">Lembur</th>
+                                          <th className="py-1.5 text-right">Total</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-gray-100">
+                                        {users.map((row) => (
+                                          <tr key={`${row.event_id}-${row.employee_id}`}>
+                                            <td className="py-1.5 pr-3 font-mono">{row.employee_id}</td>
+                                            <td className="py-1.5 pr-3">{row.employee_name}</td>
+                                            <td className="py-1.5 pr-3">{row.division || "-"}</td>
+                                            <td className="py-1.5 pr-3 text-right">{formatHours(row.work_seconds)}</td>
+                                            <td className="py-1.5 pr-3 text-right text-orange-600">{formatHours(row.overtime_seconds)}</td>
+                                            <td className="py-1.5 text-right font-medium">{formatHours(row.seconds)}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
                                 </details>
                               )}
                             </td>
@@ -1707,7 +1801,7 @@ export default function DashboardPage() {
               Lembur dihitung dari check-in/out: Sen–Jumat mulai 17.00,
               Sabtu mulai 12.00, Minggu/tanggal merah full lembur.
             </p>
-            {summaryLoading ? (
+            {summaryLoading && summaryData.length === 0 ? (
               <div className="flex items-center justify-center py-12">
                 <div className="flex flex-col items-center gap-3 text-gray-400">
                   <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>

@@ -17,6 +17,33 @@ export type RecapAttendance = {
   employee_id: string | null;
 };
 
+export type EventHoursUserSummary = {
+  employee_id: string;
+  employee_name: string;
+  division: string;
+  events: {
+    event_id: number;
+    event_name: string;
+    event_date: string;
+    clock_ins: number;
+    clock_outs: number;
+    seconds: number;
+    work_seconds: number;
+    overtime_seconds: number;
+  }[];
+};
+
+export function flattenEventHoursByUser(users: EventHoursUserSummary[]) {
+  return users.flatMap((user) =>
+    user.events.map((event) => ({
+      employee_id: user.employee_id,
+      employee_name: user.employee_name,
+      division: user.division,
+      ...event,
+    }))
+  );
+}
+
 export function buildEventAttendanceRecap(
   events: RecapEvent[],
   participants: RecapParticipant[],

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildEventAttendanceRecap } from "./event-attendance-recap.ts";
+import {
+  buildEventAttendanceRecap,
+  flattenEventHoursByUser,
+} from "./event-attendance-recap.ts";
 
 test("builds per-event and per-date attendance including users who did not log in", () => {
   const recap = buildEventAttendanceRecap(
@@ -50,4 +53,42 @@ test("builds per-event and per-date attendance including users who did not log i
       },
     ]
   );
+});
+
+test("flattens per-user event hours for display and export", () => {
+  const rows = flattenEventHoursByUser([
+    {
+      employee_id: "EMP-1",
+      employee_name: "Ayu",
+      division: "Operasional",
+      events: [
+        {
+          event_id: 12,
+          event_name: "Seminar",
+          event_date: "2026-12-26",
+          clock_ins: 2,
+          clock_outs: 1,
+          seconds: 14_400,
+          work_seconds: 10_800,
+          overtime_seconds: 3_600,
+        },
+      ],
+    },
+  ]);
+
+  assert.deepEqual(rows, [
+    {
+      employee_id: "EMP-1",
+      employee_name: "Ayu",
+      division: "Operasional",
+      event_id: 12,
+      event_name: "Seminar",
+      event_date: "2026-12-26",
+      clock_ins: 2,
+      clock_outs: 1,
+      seconds: 14_400,
+      work_seconds: 10_800,
+      overtime_seconds: 3_600,
+    },
+  ]);
 });
